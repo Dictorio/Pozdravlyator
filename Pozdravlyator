@@ -1,0 +1,206 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+const string fileName = "events.json";
+List<Event> events = LoadData();
+
+if (events.Count == 0)
+{
+    CreateSampleData();
+    SaveData();
+}
+
+ShowUpcomingEvents();
+
+while (true)
+{
+    Console.WriteLine("\n=== ПЛАНИРОВЩИК СОБЫТИЙ ===");
+    Console.WriteLine("1 - Весь список");
+    Console.WriteLine("2 - Ближайшие события (сегодня + 7 дней)");
+    Console.WriteLine("3 - Добавить");
+    Console.WriteLine("4 - Удалить");
+    Console.WriteLine("5 - Редактировать");
+    Console.WriteLine("0 - Выйти");
+    Console.Write("Выбор: ");
+
+    var choice = Console.ReadLine();
+    Console.Clear();
+
+    switch (choice)
+    {
+        case "1": ShowAll(); break;
+        case "2": ShowUpcomingEvents(); break;
+        case "3": Add(); break;
+        case "4": Delete(); break;
+        case "5": Edit(); break;
+        case "0": SaveData(); return;
+        default: Console.WriteLine("Неверный ввод"); break;
+    }
+}
+
+void CreateSampleData()
+{
+    var today = DateOnly.FromDateTime(DateTime.Today);
+    
+    events = new List<Event>
+    {
+        new Event(1, "Собрание команды", today),
+        new Event(2, "Дедлайн проекта", today.AddDays(2)),
+        new Event(3, "Встреча с клиентом", today.AddDays(5)),
+        new Event(4, "Презентация", today.AddDays(7)),
+        new Event(5, "Планёрка", today.AddDays(-15)),
+        new Event(6, "Корпоратив", today.AddDays(4)),
+    };
+}
+
+void ShowAll()
+{
+    if (events.Count == 0)
+    {
+        Console.WriteLine("Список пуст");
+        return;
+    }
+
+    foreach (var e in events.OrderBy(e => e.Date))
+        Console.WriteLine(e);
+}
+
+void ShowUpcomingEvents()
+{
+    var today = DateOnly.FromDateTime(DateTime.Today);
+    var upcoming = events
+        .Select(e => new { e.Id, e.Name, e.Date, Next = GetNextDate(e.Date, today) })
+        .Where(x => x.Next <= today.AddDays(7))
+        .OrderBy(x => x.Next)
+        .ToList();
+
+    if (upcoming.Count == 0)
+    {
+        Console.WriteLine("Нет ближайших событий");
+        return;
+    }
+
+    Console.WriteLine($"=== Ближайшие события (сегодня + 7 дней) ===\n");
+    Console.WriteLine($"Сегодня: {today:dd.MM.yyyy}\n");
+    
+    foreach (var item in upcoming)
+    {
+        var isToday = item.Next == today;
+        var daysLeft = (item.Next.DayNumber - today.DayNumber);
+        
+        string prefix;
+        if (isToday)
+            prefix = "🔔 СЕГОДНЯ! ⚡";
+        else if (daysLeft == 1)
+            prefix = "⏰ ЗАВТРА!";
+        else
+            prefix = $"📅 Через {daysLeft} дн.";
+        
+        var eventDate = $"{item.Date:dd.MM}";
+        
+        Console.WriteLine($"{prefix,-15} {item.Name,-25} ({eventDate}) -> {item.Next:dd.MM.yyyy}");
+    }
+}
+
+DateOnly GetNextDate(DateOnly eventDate, DateOnly today)
+{
+    var next = new DateOnly(today.Year, eventDate.Month, eventDate.Day);
+    if (next < today)
+        next = new DateOnly(today.Year + 1, eventDate.Month, eventDate.Day);
+    return next;
+}
+
+void Add()
+{
+    Console.Write("Название события: ");
+    string name = Console.ReadLine();
+    if (string.IsNullOrWhiteSpace(name)) return;
+
+    Console.Write("Дата (ДД.ММ.ГГГГ): ");
+    if (!DateOnly.TryParse(Console.ReadLine(), out var date))
+    {
+        Console.WriteLine("Ошибка формата");
+        return;
+    }
+
+    int newId = events.Count > 0 ? events.Max(e => e.Id) + 1 : 1;
+    events.Add(new Event(newId, name, date));
+    SaveData();
+    Console.WriteLine("Добавлено!");
+}
+
+void Delete()
+{
+    ShowAll();
+    Console.Write("Введите ID для удаления: ");
+    if (!int.TryParse(Console.ReadLine(), out int id)) return;
+
+    var removed = events.RemoveAll(e => e.Id == id);
+    if (removed > 0)
+    {
+        SaveData();
+        Console.WriteLine("Удалено");
+    }
+    else Console.WriteLine("Не найдено");
+}
+
+void Edit()
+{
+    ShowAll();
+    Console.Write("Введите ID для редактирования: ");
+    if (!int.TryParse(Console.ReadLine(), out int id)) return;
+
+    var evt = events.FirstOrDefault(e => e.Id == id);
+    if (evt == null)
+    {
+        Console.WriteLine("Не найдено");
+        return;
+    }
+
+    Console.Write($"Новое название (было {evt.Name}): ");
+    string newName = Console.ReadLine();
+    if (!string.IsNullOrWhiteSpace(newName)) evt.Name = newName;
+
+    Console.Write($"Новая дата (было {evt.Date:dd.MM.yyyy}): ");
+    if (DateOnly.TryParse(Console.ReadLine(), out var newDate))
+        evt.Date = newDate;
+
+    SaveData();
+    Console.WriteLine("Обновлено!");
+}
+
+List<Event> LoadData()
+{
+    if (File.Exists(fileName))
+    {
+        var json = File.ReadAllText(fileName);
+        return JsonSerializer.Deserialize<List<Event>>(json) ?? new();
+    }
+    return new();
+}
+
+void SaveData()
+{
+    var json = JsonSerializer.Serialize(events, new JsonSerializerOptions { WriteIndented = true });
+    File.WriteAllText(fileName, json);
+}
+
+class Event
+{
+    public int Id { get; set; }
+    public string Name { get; set; }
+    public DateOnly Date { get; set; }
+
+    public Event(int id, string name, DateOnly date)
+    {
+        Id = id;
+        Name = name;
+        Date = date;
+    }
+
+    public override string ToString() => $"{Id}. {Name} - {Date:dd.MM.yyyy}";
+}
